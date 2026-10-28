@@ -1,0 +1,6 @@
+VISTA PREVIA DE DISEÑO
+
+Abrí vista-previa.html con tu navegador: es autónomo y no necesita instalación, servidor ni internet.
+CargaBasePreview.jsx contiene el componente React original.
+Los datos son ilustrativos y los cambios no se guardan en Supabase.
+La aplicación real está en src/ y su validación está pendiente en Netlify.
