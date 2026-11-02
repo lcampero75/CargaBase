@@ -2,99 +2,99 @@ import { useEffect, useState, type FormEvent } from "react";
 import { supabase } from "../lib/supabase";
 import { useAuth } from "../hooks/useAuth";
 import { Heading, Notice } from "../components/UI";
-import { money, validCurrency } from "../lib/calculate";
+import { CurrencySelect, UnitSelect } from "../components/Selects";
+import { CurrencySwitch } from "../components/CurrencySwitch";
+import { convertPrice } from "../lib/currency";
+import { money } from "../lib/calculate";
+import { readRows } from "../lib/readRows";
 import type { Resource } from "../types";
 export function Resources() {
   const { profile } = useAuth();
+  const blank = () => ({
+    description: "",
+    unit: "pza",
+    category: "material" as Resource["category"],
+    price: 0,
+    currency: profile?.preferred_currency || "BOB",
+    standard: false,
+  });
   const [rows, setRows] = useState<Resource[]>([]),
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false),
     [query, setQuery] = useState("");
-  const blank = {
-    code: "",
-    description: "",
-    unit: "",
-    category: "material",
-    price: 0,
-    currency: "BOB",
-    standard: false,
-  } as const;
   const [edit, setEdit] = useState<Resource | null>(null),
-    [form, setForm] = useState<{
-      code: string;
-      description: string;
-      unit: string;
-      category: Resource["category"];
-      price: number;
-      currency: string;
-      standard: boolean;
-    }>(blank);
+    [form, setForm] = useState(blank);
   async function load() {
-    const { data, error } = await supabase
-      .from("resources")
-      .select("*")
-      .order("description");
-    setRows(data || []);
-    if (error) setMessage(error.message);
+    try {
+      setRows(await readRows<Resource>("resources", "description"));
+    } catch (error) {
+      setMessage((error as Error).message);
+    }
   }
   useEffect(() => {
     void load();
   }, []);
   async function save(e: FormEvent) {
     e.preventDefault();
-    if (!validCurrency(form.currency)) {
-      setMessage("Usá un código de moneda de tres letras.");
-      return;
-    }
     setBusy(true);
-    const { standard, ...fields } = form;
-    const payload = { ...fields, owner_id: standard ? null : profile!.id };
-    const { error } = edit
-      ? await supabase.from("resources").update(payload).eq("id", edit.id)
-      : await supabase.from("resources").insert(payload);
-    setMessage(error?.message || "Insumo guardado.");
-    if (!error) {
+    try {
+      const { standard } = form;
+      const payload = {
+        description: form.description,
+        unit: form.unit,
+        category: form.category,
+        price: form.price,
+        currency: form.currency,
+        owner_id: standard ? null : profile!.id,
+      };
+      const result = edit
+        ? await supabase.from("resources").update(payload).eq("id", edit.id)
+        : await supabase.from("resources").insert(payload);
+      if (result.error) throw result.error;
+      setMessage(
+        "Insumo guardado. Los presupuestos conservan sus precios históricos; usá «Traer precios actuales» si querés actualizarlos.",
+      );
       setEdit(null);
-      setForm({ ...blank });
+      setForm(blank());
       await load();
+    } catch (e) {
+      setMessage((e as Error).message);
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
   }
   return (
     <>
       <Heading
         title="Insumos"
-        subtitle="Precios de referencia. Los presupuestos conservan su propia copia."
+        subtitle="El lugar donde registrás unidades y precios de materiales, mano de obra y equipos."
       />
       <Notice message={message} />
       <form className="card" onSubmit={save}>
         <h2>{edit ? "Editar insumo" : "Nuevo insumo"}</h2>
+        <small>
+          {edit
+            ? `Referencia automática: ${edit.code}`
+            : "La referencia del insumo se genera automáticamente al guardar."}
+        </small>
         <div className="grid">
-          {(["code", "description", "unit", "currency"] as const).map((k) => (
-            <label key={k}>
-              {
-                {
-                  code: "Código",
-                  description: "Descripción",
-                  unit: "Unidad",
-                  currency: "Moneda (ISO)",
-                }[k]
+          <label>
+            Descripción
+            <input
+              required
+              value={form.description}
+              onChange={(e) =>
+                setForm({ ...form, description: e.target.value })
               }
-              <input
-                required
-                value={form[k]}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    [k]:
-                      k === "currency"
-                        ? e.target.value.toUpperCase()
-                        : e.target.value,
-                  })
-                }
-              />
-            </label>
-          ))}
+            />
+          </label>
+          <label>
+            Unidad
+            <UnitSelect
+              value={form.unit}
+              onChange={(unit) => setForm({ ...form, unit })}
+            />
+          </label>
           <label>
             Categoría
             <select
@@ -112,7 +112,7 @@ export function Resources() {
             </select>
           </label>
           <label>
-            Precio
+            Precio por {form.unit}
             <input
               required
               type="number"
@@ -124,7 +124,36 @@ export function Resources() {
               }
             />
           </label>
+          {!edit && form.price === 0 ? (
+            <label>
+              Moneda inicial
+              <CurrencySelect
+                value={form.currency}
+                onChange={(currency) => setForm({ ...form, currency })}
+              />
+            </label>
+          ) : (
+            <label>
+              Moneda del precio
+              <input readOnly value={form.currency} />
+            </label>
+          )}
         </div>
+        {(edit || form.price > 0) && (
+          <CurrencySwitch
+            current={form.currency}
+            onApply={(currency, rates) => {
+              setForm({
+                ...form,
+                currency,
+                price: convertPrice(form.price, form.currency, currency, rates),
+              });
+              setMessage(
+                "Conversión preparada. Guardá el insumo para confirmarla.",
+              );
+            }}
+          />
+        )}
         {profile?.role === "admin" && (
           <label className="check">
             <input
@@ -142,7 +171,7 @@ export function Resources() {
             className="secondary"
             onClick={() => {
               setEdit(null);
-              setForm({ ...blank });
+              setForm(blank());
             }}
           >
             Cancelar
@@ -188,7 +217,7 @@ export function Resources() {
                   className="secondary"
                   onClick={() => {
                     setEdit(null);
-                    setForm({ ...r, code: r.code + "-COPIA", standard: false });
+                    setForm({ ...r, standard: false });
                     window.scrollTo(0, 0);
                   }}
                 >

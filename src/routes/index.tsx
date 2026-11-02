@@ -9,6 +9,7 @@ import { Library, ActivityEditor } from "../pages/Activities";
 import { Projects, ProjectDetail } from "../pages/Projects";
 import { Budget } from "../pages/Budget";
 import { Admin, MyProfile } from "../pages/Admin";
+import { CurrencyPreference } from "../components/CurrencyPreference";
 import { ImportPage } from "../pages/Import";
 function Guard() {
   const { session, profile, loading, error, reload } = useAuth();
@@ -30,6 +31,12 @@ function Guard() {
         <h1>No pudimos cargar tu perfil</h1>
         <p>{error || "Comprobá que el SQL inicial esté instalado."}</p>
         <button onClick={() => void reload()}>Reintentar</button>
+      </main>
+    );
+  if (!profile.preferred_currency)
+    return (
+      <main className="auth">
+        <CurrencyPreference initial />
       </main>
     );
   return <Outlet />;

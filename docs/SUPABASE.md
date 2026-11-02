@@ -15,4 +15,4 @@ Las opciones de Auth y URLs no pueden establecerse por el SQL de tablas ni por l
 
 Los usuarios editan su nombre, nunca su rol. Solo admins gestionan nombres y roles ajenos. No se ofrece cambiar el propio rol administrativo. No se exponen correos de auth.users en listados: el panel identifica por nombre e ID. No incluye eliminación de cuentas de Auth, invitaciones administrativas privilegiadas ni reinicio de contraseñas ajenas; cada persona usa recuperación por correo.
 
-No se necesita Storage, configuración manual de tablas, Edge Functions ni otra variable de aplicación. La importación de San Matías se realiza desde la app una vez iniciada sesión. No publica esos costos en la biblioteca común automáticamente.
+No se necesita Storage, configuración manual de tablas, Edge Functions ni otra variable de aplicación. La importación de bases de datos se realiza desde la app una vez iniciada sesión. Para instalaciones existentes, aplicar una vez la migración indicada en CAMBIO_IMPORTACION.md, sin repetir setup.sql. No publica esos costos en la biblioteca común automáticamente.

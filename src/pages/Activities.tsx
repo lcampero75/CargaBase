@@ -5,20 +5,19 @@ import { useAuth } from "../hooks/useAuth";
 import { Heading, Notice } from "../components/UI";
 import { Lines } from "../components/Lines";
 import { Rules } from "../components/Rules";
+import { UnitSelect } from "../components/Selects";
+import { CurrencySwitch } from "../components/CurrencySwitch";
+import { convertLines } from "../lib/currency";
+import { readRows } from "../lib/readRows";
 import type { Activity } from "../types";
 export function Library() {
   const [rows, setRows] = useState<Activity[]>([]),
     [message, setMessage] = useState(""),
     [query, setQuery] = useState("");
   useEffect(() => {
-    supabase
-      .from("activities")
-      .select("*")
-      .order("description")
-      .then(({ data, error }) => {
-        setRows(data || []);
-        setMessage(error?.message || "");
-      });
+    readRows<Activity>("activities", "description")
+      .then(setRows)
+      .catch((e) => setMessage((e as Error).message));
   }, []);
   return (
     <>
@@ -30,7 +29,7 @@ export function Library() {
         Crear actividad
       </Link>{" "}
       <Link className="button secondary" to="/importar">
-        Importar San Matías
+        Importar base de datos
       </Link>
       <Notice message={message} />
       <input
@@ -60,8 +59,8 @@ export function Library() {
       </div>
       {!rows.length && (
         <p>
-          Tu biblioteca está vacía. Creá una actividad o importá el libro de San
-          Matías.
+          Tu biblioteca está vacía. Creá una actividad o importá una base de
+          datos.
         </p>
       )}
     </>
@@ -100,7 +99,13 @@ export function ActivityEditor() {
   async function save(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
-    const { error } = await supabase.from("activities").upsert(form);
+    const payload = { ...form };
+    const { error, data } = await supabase
+      .from("activities")
+      .upsert(payload)
+      .select("*")
+      .single();
+    if (data) setForm(data);
     setMessage(error?.message || "Actividad guardada.");
     if (!error) nav("/apu/" + form.id, { replace: true });
     setBusy(false);
@@ -116,15 +121,12 @@ export function ActivityEditor() {
       <Notice message={message} />
       <form className="card" onSubmit={save}>
         <fieldset disabled={!writable || busy}>
+          <small>
+            {form.code
+              ? `Referencia automática: ${form.code}`
+              : "La referencia se genera automáticamente al guardar."}
+          </small>
           <div className="grid">
-            <label>
-              Código
-              <input
-                required
-                value={form.code}
-                onChange={(e) => setForm({ ...form, code: e.target.value })}
-              />
-            </label>
             <label>
               Descripción
               <input
@@ -137,10 +139,9 @@ export function ActivityEditor() {
             </label>
             <label>
               Unidad
-              <input
-                required
+              <UnitSelect
                 value={form.unit}
-                onChange={(e) => setForm({ ...form, unit: e.target.value })}
+                onChange={(unit) => setForm({ ...form, unit })}
               />
             </label>
           </div>
@@ -163,6 +164,18 @@ export function ActivityEditor() {
             value={form.lines}
             onChange={(lines) => setForm({ ...form, lines })}
           />
+          {!!form.lines.length && (
+            <CurrencySwitch
+              current={form.lines[0].currency}
+              sources={form.lines.map((l) => l.currency)}
+              onApply={(target, rates) =>
+                setForm({
+                  ...form,
+                  lines: convertLines(form.lines, target, rates),
+                })
+              }
+            />
+          )}
           <Rules
             value={form.rules}
             onChange={(rules) => setForm({ ...form, rules })}
@@ -178,7 +191,7 @@ export function ActivityEditor() {
               ...form,
               id: crypto.randomUUID(),
               owner_id: profile!.id,
-              code: form.code + "-COPIA",
+              code: "",
             });
             nav("/apu/nueva");
           }}

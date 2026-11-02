@@ -189,4 +189,143 @@ grant select,insert,update,delete on public.resources,public.activities,public.p
 revoke execute on function public.handle_new_user(),public.guard_profile(),public.guard_version() from public,anon,authenticated;
 revoke execute on function public.is_admin(),public.valid_composition(jsonb,jsonb),public.valid_items(jsonb),public.create_budget(uuid,text),public.copy_budget_version(uuid),public.import_san_matias(jsonb) from public,anon;
 grant execute on function public.is_admin(),public.valid_composition(jsonb,jsonb),public.valid_items(jsonb),public.create_budget(uuid,text),public.copy_budget_version(uuid),public.import_san_matias(jsonb) to authenticated;
+
+-- Importación de bibliotecas de actividades
+create table if not exists public.library_imports (
+ id uuid primary key default gen_random_uuid(),
+ owner_id uuid not null references public.profiles(id) on delete cascade,
+ source_file text not null,
+ source_hash text not null check(source_hash ~ '^[a-f0-9]{64}$'),
+ activity_count integer not null check(activity_count>0),
+ created_at timestamptz not null default now()
+);
+alter table public.library_imports enable row level security;
+create policy library_imports_owner on public.library_imports for all to authenticated
+ using(owner_id=(select auth.uid())) with check(owner_id=(select auth.uid()));
+revoke all on public.library_imports from anon,authenticated;
+grant select,insert on public.library_imports to authenticated;
+create index if not exists library_imports_owner_idx on public.library_imports(owner_id);
+
+create or replace function public.import_library(p_payload jsonb) returns uuid
+language plpgsql security invoker set search_path='' as $$
+declare
+ u uuid:=auth.uid(); x jsonb; a jsonb; l jsonb; mapped_id uuid;
+ id_map jsonb:='{}'::jsonb; mapped_lines jsonb; batch uuid; n integer;
+begin
+ if u is null then raise exception 'Se requiere sesión'; end if;
+ if jsonb_typeof(p_payload->'activities') is distinct from 'array'
+ or jsonb_typeof(p_payload->'resources') is distinct from 'array' then
+ raise exception 'La importación debe contener actividades y recursos'; end if;
+ n=jsonb_array_length(p_payload->'activities');
+ if n<1 or n>2000 then raise exception 'Seleccioná entre 1 y 2000 actividades'; end if;
+ if jsonb_array_length(p_payload->'resources')>10000 then raise exception 'Demasiados recursos en una sola importación'; end if;
+ if exists(select 1 from jsonb_array_elements(p_payload->'activities') v
+ join public.activities t on t.owner_id=u and t.code=(v->>'code')) then
+ raise exception 'Algunas actividades del archivo ya están en tu biblioteca. Desmarcalas antes de importar. No se sobrescribieron tus datos.';
+ end if;
+ for x in select value from jsonb_array_elements(p_payload->'resources') loop
+  mapped_id=null;
+  insert into public.resources(id,owner_id,code,description,unit,category,price,currency)
+  values((x->>'id')::uuid,u,x->>'code',x->>'description',x->>'unit',x->>'category',(x->>'price')::numeric,x->>'currency')
+  on conflict(owner_id,code) do nothing returning id into mapped_id;
+  if mapped_id is null then select id into strict mapped_id from public.resources where owner_id=u and code=(x->>'code'); end if;
+  id_map=jsonb_set(id_map,array[x->>'id'],to_jsonb(mapped_id::text));
+ end loop;
+ for a in select value from jsonb_array_elements(p_payload->'activities') loop
+  mapped_lines='[]'::jsonb;
+  for l in select value from jsonb_array_elements(a->'lines') loop
+   if not (id_map ? (l->>'resource_id')) then raise exception 'Falta un recurso de la actividad seleccionada'; end if;
+   mapped_lines=mapped_lines || jsonb_build_array(jsonb_set(l,'{resource_id}',id_map->(l->>'resource_id')));
+  end loop;
+  insert into public.activities(id,owner_id,code,description,unit,lines,rules,import_reference)
+  values((a->>'id')::uuid,u,a->>'code',a->>'description',a->>'unit',mapped_lines,a->'rules',a->'import_reference');
+ end loop;
+ insert into public.library_imports(owner_id,source_file,source_hash,activity_count)
+ values(u,p_payload->>'source_file',p_payload->>'source_hash',n) returning id into batch;
+ return batch;
+end $$;
+revoke execute on function public.import_library(jsonb) from public,anon;
+grant execute on function public.import_library(jsonb) to authenticated;
+
+
+-- Monedas, referencias automáticas y conversión
+alter table public.profiles add column if not exists preferred_currency text check(preferred_currency ~ '^[A-Z]{3}$');
+grant update(preferred_currency) on public.profiles to authenticated;
+alter table public.budget_versions add column if not exists fx_history jsonb not null default '[]' check(jsonb_typeof(fx_history)='array');
+create sequence if not exists public.activity_code_seq;
+create sequence if not exists public.resource_code_seq;
+select setval('public.activity_code_seq',coalesce((select max(substring(code from 5)::bigint) from public.activities where code ~ '^APU-[0-9]{1,12}$'),0)+1,false);
+select setval('public.resource_code_seq',coalesce((select max(substring(code from 5)::bigint) from public.resources where code ~ '^INS-[0-9]{1,12}$'),0)+1,false);
+grant usage on sequence public.activity_code_seq,public.resource_code_seq to authenticated;
+alter table public.activities alter column code set default ('APU-'||lpad(nextval('public.activity_code_seq')::text,8,'0'));
+alter table public.resources alter column code set default ('INS-'||lpad(nextval('public.resource_code_seq')::text,8,'0'));
+create or replace function public.assign_reference() returns trigger language plpgsql set search_path='' as $$
+begin
+ if new.code is null or length(trim(new.code))=0 then
+  if tg_table_name='activities' then new.code='APU-'||lpad(nextval('public.activity_code_seq')::text,8,'0');
+  else new.code='INS-'||lpad(nextval('public.resource_code_seq')::text,8,'0'); end if;
+ end if;
+ return new;
+end $$;
+create trigger auto_activity_reference before insert on public.activities for each row execute function public.assign_reference();
+create trigger auto_resource_reference before insert on public.resources for each row execute function public.assign_reference();
+revoke execute on function public.assign_reference() from public,anon,authenticated;
+create table public.exchange_events (
+ id uuid primary key default gen_random_uuid(),owner_id uuid not null references public.profiles(id) on delete cascade,
+ target_currency text not null,source text not null,rate_date timestamptz not null,rates jsonb not null,created_at timestamptz not null default now()
+);
+alter table public.exchange_events enable row level security;
+create policy exchange_events_owner on public.exchange_events for all to authenticated using(owner_id=(select auth.uid())) with check(owner_id=(select auth.uid()));
+revoke all on public.exchange_events from public,anon,authenticated;
+grant select,insert on public.exchange_events to authenticated;
+create index on public.exchange_events(owner_id);
+create or replace function public.currency_factor(p_rates jsonb,p_from text,p_to text) returns numeric language plpgsql immutable set search_path='' as $$
+declare a numeric;b numeric;
+begin
+ if p_from=p_to then return 1;end if;
+ if jsonb_typeof(p_rates->p_from) is distinct from 'number' or jsonb_typeof(p_rates->p_to) is distinct from 'number' then raise exception 'No hay cotización para % o %',p_from,p_to; end if;
+ a=(p_rates->>p_from)::numeric;b=(p_rates->>p_to)::numeric;
+ if a<=0 or b<=0 or a>1000000000 or b>1000000000 then raise exception 'Cotización fuera de rango';end if;
+ return b/a;
+end $$;
+create or replace function public.convert_personal_library(p_currency text,p_rates jsonb,p_source text,p_date timestamptz) returns void language plpgsql security invoker set search_path='' as $$
+declare u uuid:=auth.uid();a record;l jsonb;converted jsonb;
+begin
+ if u is null then raise exception 'Se requiere sesión';end if;
+ if p_currency !~ '^[A-Z]{3}$' or p_currency is null or jsonb_typeof(p_rates) is distinct from 'object' or jsonb_typeof(p_rates->p_currency) is distinct from 'number' then raise exception 'Moneda o cotizaciones inválidas';end if;
+ if p_date is null or p_date<now()-interval '36 hours' or p_date>now()+interval '5 minutes' then raise exception 'Se requiere una cotización diaria vigente';end if;
+ if p_source is null or length(p_source)<1 or length(p_source)>200 then raise exception 'Falta el proveedor de la cotización';end if;
+ perform id from public.profiles where id=u for update;
+ update public.resources set price=price*public.currency_factor(p_rates,currency,p_currency),currency=p_currency where owner_id=u;
+ for a in select id,lines from public.activities where owner_id=u for update loop
+  converted='[]'::jsonb;
+  for l in select value from jsonb_array_elements(a.lines) loop
+   converted=converted||jsonb_build_array(l||jsonb_build_object('price',(l->>'price')::numeric*public.currency_factor(p_rates,l->>'currency',p_currency),'currency',p_currency));
+  end loop;
+  update public.activities set lines=converted where id=a.id;
+ end loop;
+ update public.profiles set preferred_currency=p_currency where id=u;
+ insert into public.exchange_events(owner_id,target_currency,source,rate_date,rates) values(u,p_currency,p_source,p_date,p_rates);
+end $$;
+create or replace function public.copy_budget_version(p_version uuid) returns uuid language plpgsql security invoker set search_path='' as $$
+declare source public.budget_versions;n integer;v uuid;
+begin
+ select * into strict source from public.budget_versions where id=p_version;
+ perform id from public.budgets where id=source.budget_id for update;
+ select coalesce(max(number),0)+1 into n from public.budget_versions where budget_id=source.budget_id;
+ insert into public.budget_versions(budget_id,number,currency,duration_days,markup,round_step,rules,items,fx_history)
+ values(source.budget_id,n,source.currency,source.duration_days,source.markup,source.round_step,source.rules,source.items,source.fx_history) returning id into v;
+ return v;
+end $$;
+create or replace function public.library_currencies() returns text[] language sql stable security invoker set search_path='' as $$
+ select coalesce(array_agg(distinct currency),'{}'::text[]) from (
+ select currency from public.resources where owner_id=auth.uid()
+ union select line->>'currency' from public.activities a cross join lateral jsonb_array_elements(a.lines) line where a.owner_id=auth.uid()
+ ) currencies;
+$$;
+revoke execute on function public.library_currencies() from public,anon;
+grant execute on function public.library_currencies() to authenticated;
+revoke execute on function public.currency_factor(jsonb,text,text),public.convert_personal_library(text,jsonb,text,timestamptz) from public,anon;
+grant execute on function public.currency_factor(jsonb,text,text),public.convert_personal_library(text,jsonb,text,timestamptz) to authenticated;
+
 commit;

@@ -11,7 +11,11 @@ import { calculateBudget, money, validCurrency } from "../lib/calculate";
 import { exportBudget } from "../lib/excel";
 import { Heading, Notice } from "../components/UI";
 import { Lines } from "../components/Lines";
+import { CurrencySwitch } from "../components/CurrencySwitch";
+import { UnitSelect } from "../components/Selects";
+import { convertVersion, linesInCurrency } from "../lib/currency";
 import { Rules } from "../components/Rules";
+import { readRows } from "../lib/readRows";
 import type { Activity, Item, Version } from "../types";
 export function Budget() {
   const { id } = useParams(),
@@ -22,6 +26,12 @@ export function Budget() {
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false),
     [dirty, setDirty] = useState(false);
+  const [context, setContext] = useState<{
+    projectName: string;
+    budgetName: string;
+    location: string;
+    client: string;
+  } | null>(null);
   const blocker = useBlocker(dirty);
   useEffect(() => {
     if (blocker.state === "blocked") {
@@ -34,24 +44,46 @@ export function Budget() {
   }, [blocker]);
   useEffect(() => {
     setV(null);
+    setContext(null);
     setDirty(false);
     supabase
       .from("budget_versions")
       .select("*")
       .eq("id", id)
       .single()
-      .then(({ data, error }) => {
+      .then(async ({ data, error }) => {
         setV(data);
         setMessage(error?.message || "");
+        if (data) {
+          const b = await supabase
+            .from("budgets")
+            .select("name,project_id")
+            .eq("id", data.budget_id)
+            .single();
+          if (b.error) {
+            setMessage(b.error.message);
+            return;
+          }
+          const p = await supabase
+            .from("projects")
+            .select("name,location,client")
+            .eq("id", b.data.project_id)
+            .single();
+          if (p.error) {
+            setMessage(p.error.message);
+            return;
+          }
+          setContext({
+            projectName: p.data.name,
+            budgetName: b.data.name,
+            location: p.data.location,
+            client: p.data.client,
+          });
+        }
       });
-    supabase
-      .from("activities")
-      .select("*")
-      .order("description")
-      .then(({ data, error }) => {
-        setActivities(data || []);
-        if (error) setMessage(error.message);
-      });
+    readRows<Activity>("activities", "description")
+      .then(setActivities)
+      .catch((e) => setMessage((e as Error).message));
   }, [id]);
   useEffect(() => {
     const leave = (e: BeforeUnloadEvent) => {
@@ -121,7 +153,7 @@ export function Budget() {
   return (
     <>
       <Heading
-        title={`Presupuesto · versión ${v.number}`}
+        title={`${context?.projectName || "Presupuesto"} · versión ${v.number}`}
         subtitle={`${v.status} · ${dirty ? "Cambios sin guardar" : "Datos guardados"}`}
       />
       <div className="toolbar">
@@ -129,10 +161,10 @@ export function Budget() {
         <Link to={"/presupuestos/" + v.id + "/analisis"}>Análisis</Link>
         <button
           className="secondary"
-          disabled={!result}
+          disabled={!result || !context}
           onClick={async () => {
             try {
-              await exportBudget(v);
+              await exportBudget(v, context!);
             } catch (e) {
               setMessage((e as Error).message);
             }
@@ -147,6 +179,15 @@ export function Budget() {
         )}
       </div>
       <Notice message={message || calcError} />
+      {!!v.fx_history?.length && (
+        <small>
+          Última conversión: {v.fx_history.at(-1)!.from} →{" "}
+          {v.fx_history.at(-1)!.to}, factor {v.fx_history.at(-1)!.factor},
+          referencia del{" "}
+          {new Date(v.fx_history.at(-1)!.rate_date).toLocaleString("es-BO")} ·{" "}
+          {v.fx_history.at(-1)!.source}.
+        </small>
+      )}
       {result && (
         <div className="metrics">
           <article>
@@ -214,14 +255,8 @@ export function Budget() {
             <section className="card">
               <div className="grid">
                 <label>
-                  Moneda ISO
-                  <input
-                    value={v.currency}
-                    maxLength={3}
-                    onChange={(e) =>
-                      patch({ currency: e.target.value.toUpperCase() })
-                    }
-                  />
+                  Moneda del presupuesto
+                  <input readOnly value={v.currency} />
                 </label>
                 <label>
                   Plazo (días calendario)
@@ -271,16 +306,31 @@ export function Budget() {
               </div>
               <small>
                 La mayoración se aplica a cada precio unitario y después se
-                redondea hacia arriba al múltiplo elegido. Cambiar moneda no
-                convierte precios.
+                redondea hacia arriba al múltiplo elegido. La conversión de
+                moneda transforma los precios y el múltiplo de redondeo;
+                conserva cantidades y porcentajes.
               </small>
             </section>
+            <CurrencySwitch
+              current={v.currency}
+              sources={v.items.flatMap((i) => i.lines.map((l) => l.currency))}
+              onApply={(target, rates) => {
+                patch(convertVersion(v, target, rates));
+                setMessage(
+                  "Importes convertidos. Guardá el borrador para conservar la moneda y la cotización aplicada.",
+                );
+              }}
+            />
             <select
               aria-label="Agregar actividad"
               value=""
-              onChange={(e) => {
+              onChange={async (e) => {
                 const a = activities.find((a) => a.id === e.target.value);
-                if (a)
+                if (!a) return;
+                setBusy(true);
+                setMessage("");
+                try {
+                  const converted = await linesInCurrency(a.lines, v.currency);
                   patch({
                     items: [
                       ...v.items,
@@ -290,11 +340,16 @@ export function Budget() {
                         description: a.description,
                         unit: a.unit,
                         quantity: 1,
-                        lines: structuredClone(a.lines),
+                        lines: converted,
                         rules: structuredClone(a.rules),
                       },
                     ],
                   });
+                } catch (error) {
+                  setMessage((error as Error).message);
+                } finally {
+                  setBusy(false);
+                }
               }}
             >
               <option value="">+ Agregar actividad desde biblioteca</option>
@@ -319,12 +374,9 @@ export function Budget() {
                   </label>
                   <label>
                     Unidad
-                    <input
-                      required
+                    <UnitSelect
                       value={i.unit}
-                      onChange={(e) =>
-                        patchItem(index, { unit: e.target.value })
-                      }
+                      onChange={(unit) => patchItem(index, { unit })}
                     />
                   </label>
                   <label>
@@ -354,6 +406,8 @@ export function Budget() {
                   </summary>
                   <Lines
                     value={i.lines}
+                    currency={v.currency}
+                    scope="budget"
                     onChange={(lines) => patchItem(index, { lines })}
                   />
                   <Rules
@@ -371,7 +425,11 @@ export function Budget() {
                 </button>
               </section>
             ))}
-            <Rules value={v.rules} onChange={(rules) => patch({ rules })} />
+            <Rules
+              scope="budget"
+              value={v.rules}
+              onChange={(rules) => patch({ rules })}
+            />
             <p>
               Los conceptos generales se suman a los de cada APU: evitá duplicar
               impuestos, indirectos o utilidad.

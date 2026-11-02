@@ -58,7 +58,8 @@ export function Dashboard() {
         <article className="card">
           <h2>1. Tu base de trabajo</h2>
           <p>
-            Agregá insumos y APU, o importá San Matías como biblioteca privada.
+            Agregá insumos y APU, o importá una base de datos a tu biblioteca
+            privada.
           </p>
         </article>
         <article className="card">

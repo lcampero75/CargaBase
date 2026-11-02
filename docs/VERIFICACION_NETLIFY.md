@@ -26,18 +26,16 @@ Prerequisitos: SQL instalado, cuenta admin inicial, confirmación y URLs de Auth
 - Crear insumo por 10 BOB, consumo 2 por unidad de actividad. Sin reglas, costo unitario 20. Cantidad de obra 3: parcial 60.
 - Agregar utilidad 10% sobre directo: unitario 22, total 66, utilidad 6 y margen 9,09%. Cambiar la descripción del insumo no rompe vínculos existentes.
 - En ese presupuesto, mayoración 5% y sin redondeo: unitario 23,10. Activar múltiplo de 5: unitario 25, parcial 75. Utilidad explícita sigue en 6; ajustes se muestran por separado (9 por las tres unidades). Desactivar ambos vuelve a 66.
-- Un insumo USD en presupuesto BOB impide cálculo/aprobación hasta corregir moneda y precio explícitamente. Cambiar moneda no convierte importes.
+- Al incorporar un APU USD en presupuesto BOB, convertirlo con referencia diaria. Usar los casos de CAMBIOS_MONEDAS_Y_EXCEL.md para cambios de moneda y fallos de cotización.
 - Guardar, recargar y verificar persistencia de cantidades, reglas, moneda y ajustes. Cambiar precio en biblioteca no altera el presupuesto guardado.
 - Aprobar: ya no puede editarse; una petición directa a la API tampoco modifica partidas ni reglas. Cerrar aprobado conserva datos. Duplicar crea borrador con número siguiente. Dos duplicaciones simultáneas no repiten número.
 - Intentar aprobar presupuesto vacío, precio negativo y consumo negativo por API: rechazados por SQL.
 - Salir de un presupuesto con cambios debe advertir del descarte.
 
-## San Matías y Excel
+## Importación de bases y Excel
 
-- Subir el libro original en /importar. Debe detectar exactamente 18 actividades y 18 partidas. Revisar precios de mano de obra, cantidades, notas, moneda y diferencias de la vista previa frente al libro.
-- Si hay diferencias mayores al redondeo esperado, investigar antes de aceptar: los resultados guardados del libro pueden estar desactualizados. No afirmar equivalencia hasta contrastar cada partida.
-- Confirmar la importación y comprobar que todos los registros son privados. Repetirla: debe rechazar códigos duplicados sin dejar registros parciales.
-- Copiar una actividad estándar y editar la copia sin alterar la original ni presupuestos existentes.
-- Exportar .xlsx; abrirlo y revisar presupuesto, desglose, reglas generales, resumen y 18 hojas APU. Comparar cantidades y total con la pantalla; verificar utilidad, impuestos y ajustes por separado. El Excel original no se modifica.
+Seguir los casos de CAMBIO_IMPORTACION.md para los dos libros proporcionados. La importación no crea presupuestos: incorporar actividades seleccionadas a uno nuevo desde la biblioteca y comparar cantidades, reglas y resultados. Exportar .xlsx y comprobar presupuesto, desglose, resumen, reglas generales y una hoja por APU. No modificar los originales.
 
-Limitaciones del MVP: no registro de gastos reales, no cronograma ni promesa de duración derivada automáticamente, no conversión de moneda, no edición sin conexión, no importador universal, no macros. El motor no valida normativa fiscal; porcentajes y bases son decisiones del usuario.
+Limitaciones del MVP: no registro de gastos reales, no cronograma ni promesa de duración derivada automáticamente,  no edición sin conexión, no importador universal, no macros. El motor no valida normativa fiscal; porcentajes y bases son decisiones del usuario.
+
+Ver también los casos nuevos en CAMBIOS_MONEDAS_Y_EXCEL.md (monedas, unidades, códigos, precios y nuevo Excel).

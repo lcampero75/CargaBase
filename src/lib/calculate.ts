@@ -6,6 +6,14 @@ export function rulesTotal(base: Record<string, Decimal>, rules: Rule[]) {
   let profit = d(0);
   let taxes = d(0);
   const applied: Record<string, Decimal> = {};
+  const details: {
+    id: string;
+    name: string;
+    base: Decimal;
+    amount: Decimal;
+    percentage: number;
+    kind: Rule["kind"];
+  }[] = [];
   for (const rule of rules) {
     const selected =
       rule.base === "seleccion"
@@ -25,11 +33,19 @@ export function rulesTotal(base: Record<string, Decimal>, rules: Rule[]) {
           : base[rule.base];
     const amount = selected.mul(rule.percentage).div(100);
     applied[rule.id] = amount;
+    details.push({
+      id: rule.id,
+      name: rule.name,
+      base: selected,
+      amount,
+      percentage: rule.percentage,
+      kind: rule.kind,
+    });
     total = total.add(amount);
     if (rule.kind === "utilidad") profit = profit.add(amount);
     if (rule.kind === "impuesto") taxes = taxes.add(amount);
   }
-  return { total, profit, taxes };
+  return { total, profit, taxes, details };
 }
 export function calculateItem(
   item: Item,
@@ -41,7 +57,7 @@ export function calculateItem(
   for (const line of item.lines) {
     if (line.currency !== currency)
       throw new Error(
-        `El insumo «${line.description}» está en ${line.currency}; el presupuesto está en ${currency}. Ajustá su moneda y precio explícitamente.`,
+        `El insumo «${line.description}» está en ${line.currency}; el presupuesto está en ${currency}. Usá la conversión de moneda antes de incorporarlo.`,
       );
     base[line.category] = base[line.category].add(
       d(line.quantity).mul(line.price),

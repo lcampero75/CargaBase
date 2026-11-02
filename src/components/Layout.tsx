@@ -1,4 +1,5 @@
 import { NavLink, Outlet } from "react-router-dom";
+import { ExchangeStatus } from "./ExchangeStatus";
 import { useAuth } from "../hooks/useAuth";
 import { supabase } from "../lib/supabase";
 export function Layout() {
@@ -25,6 +26,7 @@ export function Layout() {
             </NavLink>
           ))}
         </nav>
+        <ExchangeStatus />
         <small>{profile?.full_name}</small>
         <button
           className="secondary"

@@ -2,6 +2,7 @@ export type Profile = {
   id: string;
   full_name: string;
   role: "admin" | "usuario";
+  preferred_currency?: string | null;
 };
 export type Category = "material" | "mano_obra" | "equipo";
 export type Resource = {
@@ -23,6 +24,13 @@ export type Line = {
   price: number;
   currency: string;
   notes: string;
+  conversion?: {
+    original_price: number;
+    original_currency: string;
+    factor: number;
+    rate_date: string;
+    source: string;
+  };
 };
 export type Rule = {
   id: string;
@@ -76,4 +84,15 @@ export type Version = {
   round_step: number;
   rules: Rule[];
   items: Item[];
+  fx_history?: FxAudit[];
+};
+
+export type FxAudit = {
+  from: string;
+  to: string;
+  factor: number;
+  source: string;
+  rate_date: string;
+  converted_at: string;
+  rates: Record<string, number>;
 };

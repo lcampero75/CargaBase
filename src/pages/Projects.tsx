@@ -3,6 +3,7 @@ import { Link, useParams, useNavigate } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import { useAuth } from "../hooks/useAuth";
 import { Heading, Notice } from "../components/UI";
+import { CurrencySelect } from "../components/Selects";
 import { validCurrency } from "../lib/calculate";
 import type { Project } from "../types";
 export function Projects() {
@@ -14,7 +15,7 @@ export function Projects() {
     name: "",
     client: "",
     location: "",
-    currency: "BOB",
+    currency: profile?.preferred_currency || "BOB",
     duration_days: 45,
   });
   async function load() {
@@ -55,31 +56,34 @@ export function Projects() {
       <form className="card" onSubmit={create}>
         <h2>Nuevo proyecto</h2>
         <div className="grid">
-          {(["name", "client", "location", "currency"] as const).map((k) => (
+          {(["name", "client", "location"] as const).map((k) => (
             <label key={k}>
               {
                 {
                   name: "Nombre de obra",
                   client: "Cliente",
                   location: "Ubicación",
-                  currency: "Moneda (ISO)",
                 }[k]
               }
               <input
-                required={k === "name" || k === "currency"}
+                required={k === "name"}
                 value={form[k]}
                 onChange={(e) =>
                   setForm({
                     ...form,
-                    [k]:
-                      k === "currency"
-                        ? e.target.value.toUpperCase()
-                        : e.target.value,
+                    [k]: e.target.value,
                   })
                 }
               />
             </label>
           ))}
+          <label>
+            Moneda del nuevo proyecto
+            <CurrencySelect
+              value={form.currency}
+              onChange={(currency) => setForm({ ...form, currency })}
+            />
+          </label>
           <label>
             Plazo previsto (días calendario)
             <input

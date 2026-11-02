@@ -2,6 +2,8 @@
 
 PWA para presupuestos de obras civiles con React + TypeScript (Vite), Supabase y Netlify. Biblioteca estándar y personal, APU, proyectos privados, versiones protegidas, análisis de costos y exportación Excel. Registro autónomo con confirmación de correo.
 
+Actualización: [monedas, unidades, referencias automáticas y Excel](docs/CAMBIOS_MONEDAS_Y_EXCEL.md). Para instalaciones existentes, aplicar solo la nueva migración indicada allí.
+
 ## Entregables
 
 - [Alcance, rutas, permisos y modelo de datos](docs/ARQUITECTURA.md).
@@ -22,6 +24,6 @@ public/         Manifest, iconos, service worker y redirects
 supabase/       Instalación SQL única
 ```
 
-No requiere Storage ni servicios serverless. La importación del libro de San Matías se realiza en el navegador con revisión previa; los datos importados son privados. La biblioteca común se publica desde la cuenta administradora después de revisar sus costos.
+No requiere Storage ni servicios serverless. La importación de bases APU/PRECIOS se realiza en el navegador con selección de actividades y reporte de incidencias; los datos importados son privados. Consultá [la actualización del importador](docs/CAMBIO_IMPORTACION.md) para instalaciones existentes. La biblioteca común se publica desde la cuenta administradora después de revisar sus costos.
 
 No se ejecutan pruebas locales: compilación y validación funcional pendientes en Netlify. Tener código escrito o dependencias instaladas no equivale a un despliegue validado. No se incluyen instrucciones de Git/GitHub ni configuración de Netlify paso a paso.

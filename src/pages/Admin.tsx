@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { supabase, signupClient } from "../lib/supabase";
 import { useAuth } from "../hooks/useAuth";
 import { Heading, Notice } from "../components/UI";
+import { CurrencyPreference } from "../components/CurrencyPreference";
 import type { Profile } from "../types";
 export function Admin() {
   const { profile } = useAuth();
@@ -166,6 +167,7 @@ export function MyProfile() {
   return (
     <>
       <Heading title="Mi perfil" />
+      <CurrencyPreference />
       <form
         className="card"
         onSubmit={async (e) => {
