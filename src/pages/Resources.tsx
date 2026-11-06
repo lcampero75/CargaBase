@@ -1,3 +1,4 @@
+import { searchCatalog } from "../lib/catalogSearch";
 import { useEffect, useState, type FormEvent } from "react";
 import { supabase } from "../lib/supabase";
 import { useAuth } from "../hooks/useAuth";
@@ -185,13 +186,7 @@ export function Resources() {
         onChange={(e) => setQuery(e.target.value)}
       />
       <div className="cards">
-        {rows
-          .filter((r) =>
-            (r.description + " " + r.code)
-              .toLowerCase()
-              .includes(query.toLowerCase()),
-          )
-          .map((r) => (
+        {searchCatalog(rows, query).map((r) => (
             <article className="card" key={r.id}>
               <small>
                 {r.code} · {r.owner_id ? "Personal" : "Estándar"}
@@ -230,3 +225,4 @@ export function Resources() {
     </>
   );
 }
+

@@ -1,3 +1,4 @@
+import { searchCatalog } from "../lib/catalogSearch";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { supabase } from "../lib/supabase";
@@ -39,13 +40,7 @@ export function Library() {
         onChange={(e) => setQuery(e.target.value)}
       />
       <div className="cards">
-        {rows
-          .filter((r) =>
-            (r.description + " " + r.code)
-              .toLowerCase()
-              .includes(query.toLowerCase()),
-          )
-          .map((r) => (
+        {searchCatalog(rows, query).map((r) => (
             <Link className="card" key={r.id} to={"/apu/" + r.id}>
               <small>
                 {r.code} · {r.owner_id ? "Personal" : "Estándar"}
@@ -202,3 +197,4 @@ export function ActivityEditor() {
     </>
   );
 }
+

@@ -26,4 +26,5 @@ supabase/       Instalación SQL única
 
 No requiere Storage ni servicios serverless. La importación de bases APU/PRECIOS se realiza en el navegador con selección de actividades y reporte de incidencias; los datos importados son privados. Consultá [la actualización del importador](docs/CAMBIO_IMPORTACION.md) para instalaciones existentes. La biblioteca común se publica desde la cuenta administradora después de revisar sus costos.
 
-No se ejecutan pruebas locales: compilación y validación funcional pendientes en Netlify. Tener código escrito o dependencias instaladas no equivale a un despliegue validado. No se incluyen instrucciones de Git/GitHub ni configuración de Netlify paso a paso.
+Verificación local de la mejora de catálogo/desglose: `npm run check`, `npm test` (14 casos) y `npm run build` correctos. Se probaron los componentes en escritorio y viewport móvil con datos ficticios. La validación autenticada de Supabase/Netlify sigue pendiente; un build correcto no sustituye ese flujo. Ver [detalle y límites de la verificación](docs/MEJORAS_CATALOGO_Y_DESGLOSE.md). No se incluyen instrucciones de Git/GitHub ni configuración de Netlify paso a paso.
+
