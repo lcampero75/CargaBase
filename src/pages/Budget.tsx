@@ -1,3 +1,5 @@
+import { CatalogPicker } from "../components/CatalogPicker";
+import { CostBreakdown } from "../components/CostBreakdown";
 import { useEffect, useState } from "react";
 import {
   Link,
@@ -32,6 +34,7 @@ export function Budget() {
     location: string;
     client: string;
   } | null>(null);
+  const [simple, setSimple] = useState(() => window.matchMedia("(max-width: 760px)").matches);
   const blocker = useBlocker(dirty);
   useEffect(() => {
     if (blocker.state === "blocked") {
@@ -150,6 +153,27 @@ export function Budget() {
     else nav("/presupuestos/" + data);
     setBusy(false);
   }
+  async function addActivity(activityId: string) {
+    if (!v || v.status !== "borrador" || busy) return;
+    const activity = activities.find(entry => entry.id === activityId);
+    if (!activity) return;
+    const current = v;
+    setBusy(true);
+    setMessage("");
+    try {
+      const converted = await linesInCurrency(activity.lines, current.currency);
+      patch({items: [...current.items, {
+        id: crypto.randomUUID(), activity_id: activity.id,
+        description: activity.description, unit: activity.unit, quantity: 1,
+        lines: converted, rules: structuredClone(activity.rules),
+      }]});
+      setMessage(`Actividad agregada: ${activity.code}. Indicá su cantidad y guardá el borrador.`);
+    } catch (error) {
+      setMessage((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <>
       <Heading
@@ -206,8 +230,13 @@ export function Budget() {
           </article>
         </div>
       )}
+      {!analysis && <div className="budget-view-switch" role="group" aria-label="Vista del presupuesto">
+        <button type="button" className={simple ? "" : "secondary"} aria-pressed={simple} onClick={() => setSimple(true)}>Vista simple</button>
+        <button type="button" className={simple ? "secondary" : ""} aria-pressed={!simple} onClick={() => setSimple(false)}>Vista técnica</button>
+      </div>}
       {analysis ? (
         <>
+          {result && <CostBreakdown version={v} calculated={result} />}
           <section className="card">
             <h2>Recursos para ejecutar la obra</h2>
             <p>
@@ -252,6 +281,8 @@ export function Budget() {
       ) : (
         <>
           <fieldset disabled={locked || busy}>
+            <details className="budget-options" open={!simple}>
+            <summary>Moneda, plazo y ajustes del presupuesto</summary>
             <section className="card">
               <div className="grid">
                 <label>
@@ -321,44 +352,11 @@ export function Budget() {
                 );
               }}
             />
-            <select
-              aria-label="Agregar actividad"
-              value=""
-              onChange={async (e) => {
-                const a = activities.find((a) => a.id === e.target.value);
-                if (!a) return;
-                setBusy(true);
-                setMessage("");
-                try {
-                  const converted = await linesInCurrency(a.lines, v.currency);
-                  patch({
-                    items: [
-                      ...v.items,
-                      {
-                        id: crypto.randomUUID(),
-                        activity_id: a.id,
-                        description: a.description,
-                        unit: a.unit,
-                        quantity: 1,
-                        lines: converted,
-                        rules: structuredClone(a.rules),
-                      },
-                    ],
-                  });
-                } catch (error) {
-                  setMessage((error as Error).message);
-                } finally {
-                  setBusy(false);
-                }
-              }}
-            >
-              <option value="">+ Agregar actividad desde biblioteca</option>
-              {activities.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.code} · {a.description}
-                </option>
-              ))}
-            </select>
+            </details>
+            {!locked && <CatalogPicker
+              rows={activities} label="Agregar actividades al presupuesto" noun="actividades"
+              disabled={busy} onSelect={addActivity}
+            />}
             {v.items.map((i, index) => (
               <section className="card" key={i.id}>
                 <div className="grid">
@@ -425,15 +423,11 @@ export function Budget() {
                 </button>
               </section>
             ))}
-            <Rules
-              scope="budget"
-              value={v.rules}
-              onChange={(rules) => patch({ rules })}
-            />
-            <p>
-              Los conceptos generales se suman a los de cada APU: evitá duplicar
-              impuestos, indirectos o utilidad.
-            </p>
+            <details className="budget-options" open={!simple}>
+              <summary>Gastos y porcentajes generales</summary>
+              <Rules scope="budget" value={v.rules} onChange={(rules) => patch({ rules })} />
+              <p>Los conceptos generales se suman a los de cada APU: evitá duplicar impuestos, indirectos o utilidad.</p>
+            </details>
           </fieldset>
           {!locked && (
             <div className="toolbar">
@@ -462,3 +456,4 @@ export function Budget() {
     </>
   );
 }
+

@@ -99,6 +99,7 @@ export function calculateBudget(v: Version) {
     ...base,
     total: result.total,
     explicitProfit,
+    generalDetails: result.details,
     adjustment,
     margin: result.total.isZero()
       ? d(0)
@@ -124,3 +125,4 @@ export function validCurrency(s: string) {
     return false;
   }
 }
+

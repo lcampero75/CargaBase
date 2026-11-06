@@ -1,3 +1,4 @@
+import { CatalogPicker } from "./CatalogPicker";
 import { useEffect, useState } from "react";
 import { readRows } from "../lib/readRows";
 import { normalizeUnit } from "../lib/catalogs";
@@ -65,6 +66,24 @@ export function Lines({
       setBusy(false);
     }
   }
+  async function addResource(resourceId: string) {
+    const resource = resources.find(entry => entry.id === resourceId);
+    if (!resource || busy || disabled) return;
+    setBusy(true);
+    setError("");
+    try {
+      const [line] = await linesInCurrency([{
+        resource_id: resource.id, description: resource.description, unit: resource.unit,
+        category: resource.category, price: resource.price, currency: resource.currency,
+        quantity: 1, notes: "",
+      }], target);
+      onChange([...value, line]);
+    } catch (error) {
+      setError((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <fieldset disabled={disabled || busy}>
       <legend>Recursos por unidad de actividad</legend>
@@ -80,46 +99,9 @@ export function Lines({
           {error}
         </p>
       )}
-      <select
-        aria-label="Añadir insumo"
-        value=""
-        onChange={async (e) => {
-          const r = resources.find((r) => r.id === e.target.value);
-          if (!r) return;
-          setBusy(true);
-          setError("");
-          try {
-            const [line] = await linesInCurrency(
-              [
-                {
-                  resource_id: r.id,
-                  description: r.description,
-                  unit: r.unit,
-                  category: r.category,
-                  price: r.price,
-                  currency: r.currency,
-                  quantity: 1,
-                  notes: "",
-                },
-              ],
-              target,
-            );
-            onChange([...value, line]);
-          } catch (error) {
-            setError((error as Error).message);
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        <option value="">+ Elegir insumo de la biblioteca</option>
-        {resources.map((r) => (
-          <option key={r.id} value={r.id}>
-            {r.description} · {r.unit} · {r.currency} ·{" "}
-            {r.owner_id ? "Personal" : "Estándar"}
-          </option>
-        ))}
-      </select>
+      <CatalogPicker rows={resources} label="Elegir insumos de la biblioteca" noun="insumos"
+        disabled={disabled || busy} onSelect={addResource}
+        meta={resource => `${money(resource.price, resource.currency)} por ${resource.unit}`} />
       {value.map((r, i) => (
         <section className="line-card" key={i}>
           <strong>{r.description}</strong>
@@ -174,3 +156,4 @@ export function Lines({
     </fieldset>
   );
 }
+
